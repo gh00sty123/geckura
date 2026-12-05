@@ -622,7 +622,7 @@ export async function retryWithBackoff<T>(fn: () => Promise<T>, label = ""): Pro
 }
 
 /** Fetch all Project accounts by discriminator scan */
-export async function fetchProjects(): Promise<{ pubkey: string; name: string; slug: string; description: string; isActive: boolean; logoUri?: string; bgUri?: string; themeColor?: string; rentClaimMode?: number; solRankingPoints?: number; tokenRankingPoints?: number; feeWallet2?: string; feeWallet?: string; feeLamports?: number }[]> {
+export async function fetchProjects(): Promise<{ pubkey: string; name: string; slug: string; authority: string; description: string; isActive: boolean; logoUri?: string; bgUri?: string; themeColor?: string; rentClaimMode?: number; solRankingPoints?: number; tokenRankingPoints?: number; feeWallet2?: string; feeWallet?: string; feeLamports?: number }[]> {
   const conn = buildConn();
   const result: any[] = [];
   const accounts = await retryWithBackoff(() => conn.getProgramAccounts(PROGRAM_ID), "getProgramAccounts(fetchProjects)");
@@ -653,6 +653,7 @@ export async function fetchProjects(): Promise<{ pubkey: string; name: string; s
         pubkey: pubkey.toBase58(),
         name,
         slug: d.slug ?? "",
+        authority: d.authority?.toBase58?.() || String(d.authority || ""),
         description,
         logoUri,
         bgUri,

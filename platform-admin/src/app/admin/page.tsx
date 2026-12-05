@@ -6,9 +6,16 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { buildConn, decodeAccount, fetchProjects, fetchAllBoxes, fetchAllPrizeItems, retryWithBackoff, ixInitializePlatform, platformPDA, vaultPDA, sendIx, getSolanaErrorDetails } from "@/lib/program-ix";
 import { updateProjectFeesTx, fetchRentInfoForProject, adminSweepBoxRentTx, closeProjectTx, type ProjectRentInfo, type SweepableBox, sweepVaultAtaRentTx, type SweepableVaultAta } from "@/lib/actions";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import { FiLayers, FiBox, FiDollarSign, FiTrendingUp, FiSettings, FiEdit3, FiCheck, FiX, FiShield, FiDatabase, FiDownload } from "react-icons/fi";
 import toast from "react-hot-toast";
+
+const WalletMultiButton = dynamic(
+  async () => (await import("@solana/wallet-adapter-react-ui")).WalletMultiButton,
+  { ssr: false }
+);
 
 const TREASURY_WALLET = new PublicKey("FBPFAtDxCwPEKb5kUp779TdFQU3hyPmfjT2LwtrkKscq");
 
@@ -26,10 +33,12 @@ const itemVariants = {
 };
 
 function Overview() {
+  const router = useRouter();
   const wallet = useWallet();
   const { connected, publicKey } = wallet;
   const [platform, setPlatform] = useState<any>(null);
   const [projects, setProjects] = useState<any[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [allBoxes, setAllBoxes] = useState<any[]>([]);
   const [allPrizeItems, setAllPrizeItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(!connected);
@@ -256,10 +265,34 @@ function Overview() {
 
   useEffect(() => {
     (async () => {
-      if (connected) { await refresh(); setLoading(false); }
-      else setLoading(false);
+      if (connected) {
+        setProjectsLoaded(false);
+        try {
+          await refresh();
+        } finally {
+          setProjectsLoaded(true);
+          setLoading(false);
+        }
+      } else {
+        setProjectsLoaded(false);
+        setLoading(false);
+      }
     })();
   }, [connected, refresh]);
+
+  const connectedKey = publicKey?.toBase58();
+  const isPlatformAdmin = connectedKey === TREASURY_WALLET.toBase58();
+
+  const ownedProjects = useMemo(() => {
+    if (!connectedKey) return [];
+    return projects.filter((p) => p.authority === connectedKey);
+  }, [projects, connectedKey]);
+
+  useEffect(() => {
+    if (connected && !isPlatformAdmin && projectsLoaded && ownedProjects.length === 1) {
+      router.replace(`/${ownedProjects[0].slug}/admin`);
+    }
+  }, [connected, isPlatformAdmin, projectsLoaded, ownedProjects, router]);
 
   if (!connected) {
     return (
@@ -269,22 +302,87 @@ function Overview() {
         </div>
         <div>
           <h2 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-gray-400">Admin Dashboard</h2>
-          <p className="text-[#3d6b4e] mt-2 max-w-md mx-auto">Connect your wallet to access platform analytics, manage projects, and configure global settings.</p>
+          <p className="text-[#3d6b4e] mt-2 max-w-md mx-auto">Connect your project owner or platform admin wallet to access your dashboard.</p>
         </div>
+        <WalletMultiButton className="!bg-indigo-600 hover:!bg-indigo-700 !transition-all !rounded-xl !h-12 !px-6 !text-sm !font-semibold" />
       </div>
     );
   }
 
-  if (publicKey?.toBase58() !== "FBPFAtDxCwPEKb5kUp779TdFQU3hyPmfjT2LwtrkKscq") {
+  if (!isPlatformAdmin) {
+    if (!projectsLoaded) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center">
+          <div className="w-10 h-10 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+          <p className="text-sm text-[#3d6b4e]">Checking project access...</p>
+        </div>
+      );
+    }
+
+    if (ownedProjects.length === 1) {
+      const target = ownedProjects[0];
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-5 text-center">
+          <div className="w-10 h-10 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+          <div>
+            <h2 className="text-2xl font-bold text-[#0f2618]">Redirecting to {target.name || target.slug}</h2>
+            <p className="text-sm text-[#3d6b4e] mt-1">Opening your project admin dashboard...</p>
+          </div>
+          <Link
+            href={`/${target.slug}/admin`}
+            className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
+          >
+            Go to {target.name || target.slug} Admin →
+          </Link>
+        </div>
+      );
+    }
+
+    if (ownedProjects.length > 1) {
+      return (
+        <div className="max-w-3xl mx-auto py-12 px-4 space-y-6">
+          <div className="text-center space-y-2">
+            <h2 className="text-3xl font-bold text-[#0f2618]">Your Project Dashboards</h2>
+            <p className="text-sm text-[#3d6b4e]">Select a project below to manage its mystery boxes, vault, and branding.</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {ownedProjects.map((p) => (
+              <Link
+                key={p.slug}
+                href={`/${p.slug}/admin`}
+                className="p-5 rounded-2xl bg-[#d9f5cc]/60 border border-[#1cac64]/20 hover:border-[#1cac64]/50 transition flex items-center justify-between gap-4"
+              >
+                <div className="min-w-0">
+                  <h3 className="font-bold text-lg text-[#0f2618] truncate">{p.name || p.slug}</h3>
+                  <p className="text-xs font-mono text-[#3d6b4e] truncate">/{p.slug}/admin</p>
+                </div>
+                <span className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold shrink-0">
+                  Manage →
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 text-center">
         <div className="w-24 h-24 rounded-full bg-red-500/10 flex items-center justify-center mb-4 ring-1 ring-red-500/20">
           <FiShield className="w-10 h-10 text-red-500" />
         </div>
-        <div>
+        <div className="space-y-2">
           <h2 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-red-400">Access Denied</h2>
-          <p className="text-red-400 mt-2 max-w-md mx-auto">Only the platform admin wallet (FBPFAtDxCwPEKb5kUp779TdFQU3hyPmfjT2LwtrkKscq) is authorized to access the Admin Dashboard.</p>
+          <p className="text-red-400 mt-2 max-w-md mx-auto">
+            This wallet is not authorized as a project owner or platform administrator. Please connect the designated owner wallet for your project.
+          </p>
+          {connectedKey && (
+            <p className="text-xs font-mono text-[#3d6b4e] break-all max-w-md mx-auto pt-1">
+              Connected: {connectedKey}
+            </p>
+          )}
         </div>
+        <WalletMultiButton className="!bg-indigo-600 hover:!bg-indigo-700 !transition-all !rounded-xl !h-12 !px-6 !text-sm !font-semibold" />
       </div>
     );
   }

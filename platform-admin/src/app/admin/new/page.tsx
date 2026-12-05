@@ -48,12 +48,12 @@ export default function NewProjectPage() {
 
   const isAdmin = wallet.publicKey?.toBase58() === "FBPFAtDxCwPEKb5kUp779TdFQU3hyPmfjT2LwtrkKscq";
 
-  // Pre-fill Admin Wallet with connected wallet for creators
+  // Pre-fill Admin Wallet with connected wallet for creators (not platform admin)
   useEffect(() => {
-    if (wallet.publicKey && !adminWallet) {
+    if (!isAdmin && wallet.publicKey && !adminWallet) {
       setAdminWallet(wallet.publicKey.toBase58());
     }
-  }, [wallet.publicKey, adminWallet]);
+  }, [isAdmin, wallet.publicKey, adminWallet]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
